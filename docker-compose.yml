@@ -1,0 +1,141 @@
+version: '3.9'
+
+# ── DATABASES (one per service) ──────────────────────────
+services:
+  auth-db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_DB: auth_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
+    ports: ["5433:5432"]
+    volumes: [auth_db_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+
+  roadmap-db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_DB: roadmap_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
+    ports: ["5434:5432"]
+    volumes: [roadmap_db_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+
+  progress-db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_DB: progress_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
+    ports: ["5435:5432"]
+    volumes: [progress_db_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+
+  notification-db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_DB: notif_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
+    ports: ["5436:5432"]
+    volumes: [notif_db_data:/var/lib/postgresql/data]
+
+  # ── SHARED INFRA ──────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck: {test: ["CMD","redis-cli","ping"], interval: 5s}
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment: {RABBITMQ_DEFAULT_USER: admin, RABBITMQ_DEFAULT_PASS: localdev}
+    ports: ["5672:5672", "15672:15672"]  # 15672 = management UI
+    healthcheck: {test: ["CMD","rabbitmq-diagnostics","ping"], interval: 10s, retries: 5}
+
+  # ── SERVICES (api-gateway is the only one exposed) ────
+  api-gateway:
+    build: ./backend/api-gateway
+    ports: ["8000:8000"]               # ONLY this is exposed to host
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod}
+      AUTH_SVC_URL: http://auth-svc:8001
+      ROADMAP_SVC_URL: http://roadmap-svc:8002
+      PROGRESS_SVC_URL: http://progress-svc:8003
+      ADMIN_SVC_URL: http://admin-svc:8004
+      NOTIF_SVC_URL: http://notif-svc:8005
+      SEARCH_SVC_URL: http://search-svc:8010
+      RECOMMEND_SVC_URL: http://recommend-svc:8011
+      TUTOR_SVC_URL: http://tutor-svc:8012
+      REDIS_URL: redis://redis:6379/0
+    depends_on: [redis]
+    networks: [roadmap-net]
+
+  auth-svc:
+    build: ./backend/auth-service
+    # NO ports — internal only
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@auth-db:5432/auth_db
+      REDIS_URL: redis://redis:6379/1
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod}
+      RABBITMQ_URL: amqp://admin:localdev@rabbitmq:5672/
+    depends_on:
+      auth-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [roadmap-net]
+
+  roadmap-svc:
+    build: ./backend/roadmap-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@roadmap-db:5432/roadmap_db
+      REDIS_URL: redis://redis:6379/2
+    depends_on:
+      roadmap-db: {condition: service_healthy}
+    networks: [roadmap-net]
+
+  progress-svc:
+    build: ./backend/progress-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@progress-db:5432/progress_db
+      RABBITMQ_URL: amqp://admin:localdev@rabbitmq:5672/
+    depends_on:
+      progress-db: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    networks: [roadmap-net]
+
+  admin-svc:
+    build: ./backend/admin-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@roadmap-db:5432/roadmap_db
+      REDIS_URL: redis://redis:6379/2
+    depends_on:
+      roadmap-db: {condition: service_healthy}
+    networks: [roadmap-net]
+
+  notif-svc:
+    build: ./backend/notification-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@notification-db:5432/notif_db
+      RABBITMQ_URL: amqp://admin:localdev@rabbitmq:5672/
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+    depends_on:
+      notification-db: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    networks: [roadmap-net]
+
+  search-svc:
+    build: ./backend/search-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@roadmap-db:5432/roadmap_db
+    networks: [roadmap-net]
+
+  recommend-svc:
+    build: ./backend/recommendation-service
+    environment:
+      PROGRESS_DB_URL: postgresql+asyncpg://postgres:localdev@progress-db:5432/progress_db
+    networks: [roadmap-net]
+
+  tutor-svc:
+    build: ./backend/ai-tutor-service
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@roadmap-db:5432/roadmap_db
+    networks: [roadmap-net]
+
+networks:
+  roadmap-net:
+    driver: bridge
+
+volumes:
+  auth_db_data:
+  roadmap_db_data:
+  progress_db_data:
+  notif_db_data:
