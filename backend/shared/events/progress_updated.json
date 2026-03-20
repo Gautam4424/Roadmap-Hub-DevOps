@@ -1,0 +1,11 @@
+{
+  "event_type": "progress.updated",
+  "version": "1.0",
+  "fields": {
+    "user_id": "string (UUID)",
+    "node_id": "string (UUID)",
+    "roadmap_id": "string (UUID)",
+    "completed": "boolean",
+    "timestamp": "ISO 8601 datetime"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "event_type": "user.registered",
+  "version": "1.0",
+  "fields": {
+    "user_id": "string (UUID)",
+    "email": "string",
+    "username": "string",
+    "timestamp": "ISO 8601 datetime"
+  }
+}
