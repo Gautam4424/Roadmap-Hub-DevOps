@@ -29,6 +29,13 @@ services:
     ports: ["5436:5432"]
     volumes: [notif_db_data:/var/lib/postgresql/data]
 
+  custom-db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_DB: custom_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
+    ports: ["5437:5432"]
+    volumes: [custom_db_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+
   # ── SHARED INFRA ──────────────────────────────────────
   redis:
     image: redis:7-alpine
@@ -52,11 +59,20 @@ services:
       PROGRESS_SVC_URL: http://progress-svc:8003
       ADMIN_SVC_URL: http://admin-svc:8004
       NOTIF_SVC_URL: http://notif-svc:8005
+      CUSTOM_SVC_URL: http://custom-content-svc:8006
       SEARCH_SVC_URL: http://search-svc:8010
       RECOMMEND_SVC_URL: http://recommend-svc:8011
       TUTOR_SVC_URL: http://tutor-svc:8012
       REDIS_URL: redis://redis:6379/0
     depends_on: [redis]
+    networks: [roadmap-net]
+
+  custom-content-svc:
+    build: ./backend/custom-content-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdev@custom-db:5432/custom_db
+    depends_on:
+      custom-db: {condition: service_healthy}
     networks: [roadmap-net]
 
   auth-svc:
@@ -139,3 +155,4 @@ volumes:
   roadmap_db_data:
   progress_db_data:
   notif_db_data:
+  custom_db_data:
