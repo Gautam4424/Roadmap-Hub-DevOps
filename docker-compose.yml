@@ -8,6 +8,7 @@ services:
     ports: ["5433:5432"]
     volumes: [auth_db_data:/var/lib/postgresql/data]
     healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+    networks: [roadmap-net]
 
   roadmap-db:
     image: postgres:16-alpine
@@ -15,6 +16,7 @@ services:
     ports: ["5434:5432"]
     volumes: [roadmap_db_data:/var/lib/postgresql/data]
     healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+    networks: [roadmap-net]
 
   progress-db:
     image: postgres:16-alpine
@@ -22,12 +24,15 @@ services:
     ports: ["5435:5432"]
     volumes: [progress_db_data:/var/lib/postgresql/data]
     healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+    networks: [roadmap-net]
 
   notification-db:
     image: postgres:16-alpine
     environment: {POSTGRES_DB: notif_db, POSTGRES_USER: postgres, POSTGRES_PASSWORD: localdev}
     ports: ["5436:5432"]
     volumes: [notif_db_data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+    networks: [roadmap-net]
 
   custom-db:
     image: postgres:16-alpine
@@ -35,18 +40,21 @@ services:
     ports: ["5437:5432"]
     volumes: [custom_db_data:/var/lib/postgresql/data]
     healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, retries: 5}
+    networks: [roadmap-net]
 
   # ── SHARED INFRA ──────────────────────────────────────
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
     healthcheck: {test: ["CMD","redis-cli","ping"], interval: 5s}
+    networks: [roadmap-net]
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
     environment: {RABBITMQ_DEFAULT_USER: admin, RABBITMQ_DEFAULT_PASS: localdev}
     ports: ["5672:5672", "15672:15672"]  # 15672 = management UI
     healthcheck: {test: ["CMD","rabbitmq-diagnostics","ping"], interval: 10s, retries: 5}
+    networks: [roadmap-net]
 
   # ── SERVICES (api-gateway is the only one exposed) ────
   api-gateway:
@@ -65,6 +73,9 @@ services:
       TUTOR_SVC_URL: http://tutor-svc:8012
       REDIS_URL: redis://redis:6379/0
     depends_on: [redis]
+    volumes:
+      - ./backend/api-gateway:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     networks: [roadmap-net]
 
   custom-content-svc:
@@ -73,6 +84,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://postgres:localdev@custom-db:5432/custom_db
     depends_on:
       custom-db: {condition: service_healthy}
+    volumes:
+      - ./backend/custom-content-service:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8006 --reload
     networks: [roadmap-net]
 
   auth-svc:
@@ -95,6 +109,9 @@ services:
       REDIS_URL: redis://redis:6379/2
     depends_on:
       roadmap-db: {condition: service_healthy}
+    volumes:
+      - ./backend/roadmap-service:/app
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload"
     networks: [roadmap-net]
 
   progress-svc:
@@ -105,6 +122,8 @@ services:
     depends_on:
       progress-db: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
+    volumes:
+      - ./backend/progress-service:/app
     networks: [roadmap-net]
 
   admin-svc:
@@ -114,6 +133,9 @@ services:
       REDIS_URL: redis://redis:6379/2
     depends_on:
       roadmap-db: {condition: service_healthy}
+    volumes:
+      - ./backend/admin-service:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8004 --reload
     networks: [roadmap-net]
 
   notif-svc:
